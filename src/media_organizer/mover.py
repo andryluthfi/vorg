@@ -1,0 +1,133 @@
+"""Execute the planned moves into the clean library."""
+from __future__ import annotations
+
+import shutil
+import logging
+from pathlib import Path
+from typing import Optional
+
+from rich.progress import (Progress, SpinnerColumn, TextColumn, BarColumn,
+                           MofNCompleteColumn, TimeElapsedColumn)
+from rich.panel import Panel
+from rich.markup import escape as esc
+
+from . import scanner
+from .config import Config
+from .clients import ApiClient
+from .journal import MoveJournal
+from .models import MediaFile
+from .ui import console, ask_duplicate
+
+logger = logging.getLogger("organizer")
+
+
+def sweep_source(cfg: Config) -> tuple[int, int]:
+    """Empty the source after the library moves: delete pure junk, relocate every
+    remaining file to the run's ``_Unknown`` folder, and drop empty dirs.
+
+    This is what guarantees an empty ``_Queue``: files the scan never touched
+    (loose images, PDFs, archives) and leftover cruft don't get stranded.
+    Returns ``(deleted, relocated)``.
+    """
+    root = cfg.source
+    deleted = relocated = 0
+    for f in [p for p in root.rglob("*") if p.is_file()]:
+        try:
+            if scanner.is_junk(f):
+                f.unlink()
+                deleted += 1
+            else:
+                dest = cfg.unknown_dest(f)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(f), str(dest))
+                relocated += 1
+        except Exception as e:
+            logger.error(f"Sweep failed for {f}: {e}")
+    cleanup_empty_dirs(root)
+    if deleted or relocated:
+        console.print(f"  [dim]Swept source:[/] deleted {deleted} junk, "
+                      f"relocated {relocated} leftover → _Unknown.\n")
+    return deleted, relocated
+
+
+def cleanup_empty_dirs(root: Path) -> None:
+    """Remove empty subdirectories left after moving files out."""
+    for dirpath in sorted(root.rglob("*"), reverse=True):
+        if dirpath.is_dir():
+            try:
+                dirpath.rmdir()  # only removes if empty
+                logger.debug(f"Removed empty dir: {dirpath}")
+            except OSError:
+                pass
+
+
+def execute(cfg: Config, client: ApiClient, files: list[MediaFile], *,
+            dry_run: bool, journal: Optional[MoveJournal] = None,
+            cleanup_root: Optional[Path] = None) -> int:
+    """Move planned files to their destinations. Returns the error count."""
+    ok = err = skip = 0
+    actionable = [mf for mf in files if mf.dest is not None]
+
+    with Progress(
+        SpinnerColumn(style="green"),
+        TextColumn("[bold green]{task.description}[/]"),
+        BarColumn(bar_width=36, style="green", complete_style="bright_green"),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+        console=console,
+        transient=True,
+    ) as prog:
+        task = prog.add_task("Moving files...", total=len(actionable))
+
+        for mf in actionable:
+            dest = mf.dest
+            if dry_run:
+                logger.info(f"[DRY-RUN] {mf.source.name}")
+                ok += 1
+                prog.advance(task)
+                continue
+
+            if dest.exists():
+                choice = ask_duplicate(dest) if cfg.ask_dup else "s"
+                if choice == "s":
+                    # Destination already in the library — relocate this copy to
+                    # _Duplicate instead of leaving it stranded in the source.
+                    try:
+                        dd = cfg.duplicate_dest(mf.source)
+                        dd.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(mf.source), str(dd))
+                        if journal:
+                            journal.record(mf.source, dd, kind="duplicate")
+                        logger.info(f"Duplicate -> {dd}")
+                    except Exception as e:
+                        logger.error(f"Duplicate move failed {mf.source.name}: {e}")
+                    skip += 1
+                    prog.advance(task)
+                    continue
+                if choice == "r":
+                    stem, sfx, i = dest.stem, dest.suffix, 2
+                    while dest.exists():
+                        dest = dest.with_name(f"{stem}.{i}{sfx}")
+                        i += 1
+
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(mf.source), str(dest))
+                if journal:
+                    journal.record(mf.source, dest, kind="move")
+                logger.info(f"Moved: {mf.source.name}")
+                ok += 1
+            except Exception as e:
+                logger.error(f"FAILED: {mf.source.name}: {e}")
+                console.print(f"  [red]ERR[/]  {esc(mf.source.name)}: {e}")
+                err += 1
+            prog.advance(task)
+
+    if not dry_run:
+        parts = []
+        if ok:   parts.append(f"[green]{ok:,} moved[/]")
+        if skip: parts.append(f"[dim]{skip:,} skipped[/]")
+        if err:  parts.append(f"[red]{err:,} errors[/]")
+        console.print(Panel("    ".join(parts), border_style="bright_black", padding=(0, 2)))
+        cleanup_empty_dirs(cleanup_root if cleanup_root is not None else cfg.source)
+    return err

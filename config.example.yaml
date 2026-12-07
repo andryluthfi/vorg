@@ -1,0 +1,21 @@
+# Vorg configuration template (Movies, TV Shows, Anime)
+# Copy to ~/.config/vorg.yaml and adjust paths for your machine.
+
+paths:
+  source:    I:\Drop\Video\_Queue
+  process:   I:\Drop\Video\_Process
+  movies:    I:\Video\Movie
+  tv_shows:  I:\Video\TV Show
+  anime:     I:\Video\Anime
+  unknown:   I:\Drop\Video\_Unknown
+  duplicate: I:\Drop\Video\_Duplicate
+  log_file:  organize.log
+  cache_file: cache.json
+  runs_dir:  vorg-runs
+
+tmdb:
+  api_key: ""
+  cache_ttl_days: 30
+
+behavior:
+  ask_on_duplicate: false

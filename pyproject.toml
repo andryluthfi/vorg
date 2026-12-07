@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vorg"
+version = "2.0.0"
+description = "Sort a download queue into a clean Movies, TV Shows, and Anime library using TMDB, AniList, and Wikipedia."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Andry Luthfi" }]
+keywords = ["media", "organizer", "tmdb", "tv", "movies", "anime", "renamer"]
+dependencies = [
+    "requests>=2.28.0",
+    "rich>=13.0.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+vorg = "media_organizer.cli:main"
+media-organizer = "media_organizer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

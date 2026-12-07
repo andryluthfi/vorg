@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/
+
+# Never commit personal configs, caches, logs, or run journals
+config.yaml
+vorg.yaml
+*cache.json
+*.log
+*.jsonl
+runs/
+vorg-runs/
+*.key
+*.pem
