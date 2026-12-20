@@ -165,3 +165,17 @@ def test_mover_prefers_largest_quality_on_collision(tmp_path: Path):
     assert err == 0
     assert dest.exists() and dest.stat().st_size == 500
     assert (cfg.duplicate / "Black.Adam.2022.1080p.mkv").exists()
+
+
+def test_mover_handles_readonly_source_files(tmp_path: Path):
+    import os, stat
+    from media_organizer import mover
+    cfg = _cfg(tmp_path)
+    cfg.source.mkdir(parents=True)
+    ro = cfg.source / "ReadOnly.2020.mkv"
+    ro.write_bytes(b"readonly-movie")
+    os.chmod(ro, stat.S_IREAD)
+    dest = cfg.movies / "ReadOnly (2020)" / "ReadOnly (2020).mkv"
+    err = mover.execute(cfg, MagicMock(), [MediaFile(source=ro, media_type="movie", dest=dest)], dry_run=False)
+    assert err == 0
+    assert dest.exists() and not ro.exists()

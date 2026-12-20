@@ -1,6 +1,8 @@
 """Execute the planned moves into the clean library."""
 from __future__ import annotations
 
+import os
+import stat
 import shutil
 import logging
 from pathlib import Path
@@ -21,6 +23,22 @@ from .ui import console, ask_duplicate
 logger = logging.getLogger("organizer")
 
 
+def _clear_readonly(path: Path) -> None:
+    """Clear Windows read-only attribute so move/unlink never hits [WinError 5]."""
+    try:
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+    except OSError:
+        pass
+
+
+def _safe_move(src: Path, dst: Path) -> None:
+    """Move ``src`` to ``dst``, clearing read-only bits first so cross-drive
+    ``shutil.move`` on Windows can unlink the source cleanly."""
+    _clear_readonly(src)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+
+
 def sweep_source(cfg: Config) -> tuple[int, int]:
     """Empty the source after the library moves: delete pure junk, relocate every
     remaining file to the run's ``_Unknown`` folder, and drop empty dirs.
@@ -34,12 +52,12 @@ def sweep_source(cfg: Config) -> tuple[int, int]:
     for f in [p for p in root.rglob("*") if p.is_file()]:
         try:
             if scanner.is_junk(f):
+                _clear_readonly(f)
                 f.unlink()
                 deleted += 1
             else:
                 dest = cfg.unknown_dest(f)
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(f), str(dest))
+                _safe_move(f, dest)
                 relocated += 1
         except Exception as e:
             logger.error(f"Sweep failed for {f}: {e}")
@@ -109,8 +127,7 @@ def execute(cfg: Config, client: ApiClient, files: list[MediaFile], *,
                     # _Duplicate instead of leaving it stranded in the source.
                     try:
                         dd = cfg.duplicate_dest(mf.source)
-                        dd.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.move(str(mf.source), str(dd))
+                        _safe_move(mf.source, dd)
                         if journal:
                             journal.record(mf.source, dd, kind="duplicate")
                         logger.info(f"Duplicate -> {dd}")
@@ -126,8 +143,7 @@ def execute(cfg: Config, client: ApiClient, files: list[MediaFile], *,
                         i += 1
 
             try:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(mf.source), str(dest))
+                _safe_move(mf.source, dest)
                 if journal:
                     journal.record(mf.source, dest, kind="move")
                 logger.info(f"Moved: {mf.source.name}")
