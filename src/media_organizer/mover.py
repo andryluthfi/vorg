@@ -121,26 +121,52 @@ def execute(cfg: Config, client: ApiClient, files: list[MediaFile], *,
                 continue
 
             if dest.exists():
-                choice = ask_duplicate(dest) if cfg.ask_dup else "s"
-                if choice == "s":
-                    # Destination already in the library — relocate this copy to
-                    # _Duplicate instead of leaving it stranded in the source.
+                # Auto-upgrade: when incoming video is strictly larger than the
+                # existing library copy (e.g. 4K REMUX replacing 1080p), keep the
+                # highest-quality copy in the library and archive the older smaller
+                # copy to _Duplicate.
+                try:
+                    incoming_sz = mf.source.stat().st_size
+                    existing_sz = dest.stat().st_size
+                except OSError:
+                    incoming_sz = existing_sz = 0
+                if (
+                    not mf.is_subtitle
+                    and cfg.upgrade_higher_quality
+                    and incoming_sz > existing_sz
+                ):
                     try:
-                        dd = cfg.duplicate_dest(mf.source)
-                        _safe_move(mf.source, dd)
+                        old_dup = cfg.duplicate / "replaced-lower-quality" / dest.name
+                        _safe_move(dest, old_dup)
                         if journal:
-                            journal.record(mf.source, dd, kind="duplicate")
-                        logger.info(f"Duplicate -> {dd}")
+                            journal.record(dest, old_dup, kind="replaced-lower-quality")
+                        logger.info(
+                            f"Upgrading {dest.name}: {existing_sz:,}B -> {incoming_sz:,}B"
+                        )
                     except Exception as e:
-                        logger.error(f"Duplicate move failed {mf.source.name}: {e}")
-                    skip += 1
-                    prog.advance(task)
-                    continue
-                if choice == "r":
-                    stem, sfx, i = dest.stem, dest.suffix, 2
-                    while dest.exists():
-                        dest = dest.with_name(f"{stem}.{i}{sfx}")
-                        i += 1
+                        logger.error(f"Upgrade backup failed for {dest.name}: {e}")
+                        err += 1
+                        prog.advance(task)
+                        continue
+                else:
+                    choice = ask_duplicate(dest) if cfg.ask_dup else "s"
+                    if choice == "s":
+                        try:
+                            dd = cfg.duplicate_dest(mf.source)
+                            _safe_move(mf.source, dd)
+                            if journal:
+                                journal.record(mf.source, dd, kind="duplicate")
+                            logger.info(f"Duplicate -> {dd}")
+                        except Exception as e:
+                            logger.error(f"Duplicate move failed {mf.source.name}: {e}")
+                        skip += 1
+                        prog.advance(task)
+                        continue
+                    if choice == "r":
+                        stem, sfx, i = dest.stem, dest.suffix, 2
+                        while dest.exists():
+                            dest = dest.with_name(f"{stem}.{i}{sfx}")
+                            i += 1
 
             try:
                 _safe_move(mf.source, dest)

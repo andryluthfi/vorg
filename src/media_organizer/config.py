@@ -31,6 +31,7 @@ class Config:
     tmdb_ttl: int = 30
     # Behavior
     ask_dup: bool = True
+    upgrade_higher_quality: bool = True
 
     def library_root(self, media_type: str) -> Optional[Path]:
         return {
@@ -105,4 +106,5 @@ def load_config(path: Path, source_override: Optional[Path] = None) -> Config:
         tmdb_key=str(tmdb.get("api_key", "") or ""),
         tmdb_ttl=int(tmdb.get("cache_ttl_days", 30) or 30),
         ask_dup=bool(behavior.get("ask_on_duplicate", True)),
+        upgrade_higher_quality=bool(behavior.get("upgrade_higher_quality", True)),
     )

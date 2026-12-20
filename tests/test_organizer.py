@@ -179,3 +179,22 @@ def test_mover_handles_readonly_source_files(tmp_path: Path):
     err = mover.execute(cfg, MagicMock(), [MediaFile(source=ro, media_type="movie", dest=dest)], dry_run=False)
     assert err == 0
     assert dest.exists() and not ro.exists()
+
+
+def test_mover_upgrades_existing_library_file_with_higher_quality(tmp_path: Path):
+    from media_organizer import mover
+    cfg = _cfg(tmp_path)
+    cfg.ask_dup = False
+    cfg.upgrade_higher_quality = True
+    cfg.source.mkdir(parents=True)
+    dest = cfg.movies / "Pirates (2003)" / "Pirates (2003).mkv"
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(b"a" * 200)
+
+    hi_res = cfg.source / "Pirates.2003.2160p.REMUX.mkv"
+    hi_res.write_bytes(b"b" * 1000)
+
+    err = mover.execute(cfg, MagicMock(), [MediaFile(source=hi_res, media_type="movie", dest=dest)], dry_run=False)
+    assert err == 0
+    assert dest.exists() and dest.stat().st_size == 1000
+    assert (cfg.duplicate / "replaced-lower-quality" / "Pirates (2003).mkv").exists()
