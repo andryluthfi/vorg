@@ -144,3 +144,24 @@ def test_incremental_cache_and_journal_undo(tmp_path: Path):
     reverted, errors = undo_session(tmp_path / "runs", "latest")
     assert reverted == 1 and errors == 0
     assert src.exists() and not dst.exists()
+
+
+def test_mover_prefers_largest_quality_on_collision(tmp_path: Path):
+    from media_organizer import mover
+    cfg = _cfg(tmp_path)
+    cfg.ask_dup = False
+    cfg.source.mkdir(parents=True)
+    small = cfg.source / "Black.Adam.2022.1080p.mkv"
+    large = cfg.source / "Black.Adam.2022.2160p.mkv"
+    small.write_bytes(b"x" * 100)
+    large.write_bytes(b"y" * 500)
+
+    dest = cfg.movies / "Black Adam (2022)" / "Black Adam (2022).mkv"
+    files = [
+        MediaFile(source=small, media_type="movie", dest=dest),
+        MediaFile(source=large, media_type="movie", dest=dest),
+    ]
+    err = mover.execute(cfg, MagicMock(), files, dry_run=False)
+    assert err == 0
+    assert dest.exists() and dest.stat().st_size == 500
+    assert (cfg.duplicate / "Black.Adam.2022.1080p.mkv").exists()

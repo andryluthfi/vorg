@@ -61,12 +61,27 @@ def cleanup_empty_dirs(root: Path) -> None:
                 pass
 
 
+def _sort_quality_first(files: list[MediaFile]) -> list[MediaFile]:
+    """Order actionable files so when multiple copies target the same library
+    destination (e.g. 1080p + 2160p of the same movie in one queue), the
+    largest/highest-quality video is moved first and the smaller duplicate is
+    safely routed to ``_Duplicate``."""
+    def _key(mf: MediaFile) -> tuple[int, int]:
+        try:
+            size = mf.source.stat().st_size
+        except OSError:
+            size = 0
+        # Process videos before subtitles, largest file size first
+        return (1 if mf.is_subtitle else 0, -size)
+    return sorted(files, key=_key)
+
+
 def execute(cfg: Config, client: ApiClient, files: list[MediaFile], *,
             dry_run: bool, journal: Optional[MoveJournal] = None,
             cleanup_root: Optional[Path] = None) -> int:
     """Move planned files to their destinations. Returns the error count."""
     ok = err = skip = 0
-    actionable = [mf for mf in files if mf.dest is not None]
+    actionable = _sort_quality_first([mf for mf in files if mf.dest is not None])
 
     with Progress(
         SpinnerColumn(style="green"),
